@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..bootstrap import EnvironmentBootstrap
+from ..core.transfer import normalize_task_status, task_results_from_evaluation
 from ..models import (
     AgentInstructions,
     CandidateRecord,
@@ -17,7 +18,6 @@ from ..models import (
 from ..proposer.instructions import build_backend_prompt, render_backend_instructions
 
 CHANGE_MANIFEST_SCHEMA_VERSION = "metaharness.change_manifest.v1"
-_PASS_STATUSES = {"pass", "passed", "ok", "success", "true", "1"}
 
 
 class FilesystemRunStore:
@@ -371,6 +371,10 @@ class FilesystemRunStore:
                 "change_manifest_components": candidate.change_manifest_components,
                 "change_attribution_summary": candidate.change_attribution_summary,
                 "change_attribution_verdict_counts": candidate.change_attribution_verdict_counts,
+                "search_transfer": candidate.search_transfer,
+                "test_transfer": candidate.test_transfer,
+                "regression_gate_passed": candidate.regression_gate_passed,
+                "regression_gate_summary": candidate.regression_gate_summary,
                 "workspace_dir": str(candidate.workspace_dir),
                 "updated_at": datetime.now(UTC).isoformat(),
             },
@@ -393,6 +397,8 @@ class FilesystemRunStore:
                         "test_objective": candidate.test_objective,
                         "search_metrics": candidate.search_metrics,
                         "test_metrics": candidate.test_metrics,
+                        "search_transfer": candidate.search_transfer,
+                        "test_transfer": candidate.test_transfer,
                         "secondary_cost": self._frontier_secondary_cost(candidate),
                     }
                     for candidate in candidates
@@ -522,25 +528,11 @@ class FilesystemRunStore:
 
     @staticmethod
     def _task_results_from_evaluation(evaluation: dict[str, Any]) -> dict[str, str]:
-        metadata = evaluation.get("metadata", {})
-        task_results = None
-        if isinstance(metadata, dict):
-            task_results = metadata.get("task_results")
-        if task_results is None:
-            task_results = evaluation.get("task_results")
-        if not isinstance(task_results, dict):
-            return {}
-        return {
-            str(task): FilesystemRunStore._normalize_task_status(status)
-            for task, status in task_results.items()
-        }
+        return task_results_from_evaluation(evaluation)
 
     @staticmethod
     def _normalize_task_status(status: Any) -> str:
-        if isinstance(status, bool):
-            return "pass" if status else "fail"
-        text = str(status).strip().lower()
-        return "pass" if text in _PASS_STATUSES else "fail"
+        return normalize_task_status(status)
 
     @staticmethod
     def _change_verdict(*, predicted_count: int, fixed_count: int, risk_count: int) -> str:

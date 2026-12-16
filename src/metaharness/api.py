@@ -1,7 +1,8 @@
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 from .core.engine import MetaHarnessEngine
+from .core.transfer import RegressionGateConfig
 from .core.protocols import EvaluatorProtocol, ValidatorProtocol
 from .domain import DomainAdapterProtocol, LegacyDomainAdapter
 from .models import OptimizeResult
@@ -34,6 +35,7 @@ def optimize_harness(
     search_mode: str = "hill-climb",
     proposal_batch_size: int = 1,
     selection_policy: str = "single",
+    regression_gate: RegressionGateConfig | Mapping[str, Any] | bool | None = None,
 ) -> OptimizeResult:
     if domain_adapter is None:
         if evaluator is None:
@@ -58,5 +60,6 @@ def optimize_harness(
         search_mode=search_mode,
         proposal_batch_size=proposal_batch_size,
         selection_policy=selection_policy,
+        regression_gate=regression_gate,
     )
     return engine.run()

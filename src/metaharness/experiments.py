@@ -121,6 +121,7 @@ def run_experiment_matrix(
                             search_mode=_project_override(project_overrides, "search_mode"),
                             proposal_batch_size=_project_override(project_overrides, "proposal_batch_size"),
                             selection_policy=_project_override(project_overrides, "selection_policy"),
+                            regression_gate=_project_override(project_overrides, "regression_gate"),
                         )
                         run_summary = summarize_run(run_result.run_dir)
                         run_dirs.append(str(run_result.run_dir))

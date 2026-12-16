@@ -50,6 +50,7 @@ class CodingToolProject:
     search_mode: str = "hill-climb"
     proposal_batch_size: int = 1
     selection_policy: str = "single"
+    regression_gate: dict[str, Any] | bool | None = None
 
 
 def load_coding_tool_project(project_dir: Path) -> CodingToolProject:
@@ -114,6 +115,7 @@ def load_coding_tool_project(project_dir: Path) -> CodingToolProject:
         search_mode=str(config.get("search_mode", "hill-climb")),
         proposal_batch_size=int(config.get("proposal_batch_size", 1)),
         selection_policy=str(config.get("selection_policy", "single")),
+        regression_gate=config.get("regression_gate"),
     )
 
 

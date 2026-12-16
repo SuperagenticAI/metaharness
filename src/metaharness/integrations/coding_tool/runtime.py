@@ -272,6 +272,7 @@ def run_coding_tool_project(
     search_mode: str | None = None,
     proposal_batch_size: int | None = None,
     selection_policy: str | None = None,
+    regression_gate: dict[str, Any] | bool | None = None,
 ):
     run_id = run_name or f"{backend_name}-run"
     return optimize_harness(
@@ -296,6 +297,7 @@ def run_coding_tool_project(
         search_mode=search_mode or project.search_mode,
         proposal_batch_size=proposal_batch_size if proposal_batch_size is not None else project.proposal_batch_size,
         selection_policy=selection_policy or project.selection_policy,
+        regression_gate=regression_gate if regression_gate is not None else project.regression_gate,
     )
 
 

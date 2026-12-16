@@ -128,11 +128,13 @@ Important options:
 - `--search-mode`
 - `--proposal-batch-size`
 - `--selection-policy`
+- `--regression-gate`, `--regression-min-margin`, `--regression-max-broken`
 - `--trace-evidence`
 
 `--backend` accepts built-ins (`fake`, `codex`, `gemini`) and any plugin backend name defined in `backend_plugins`.
 Use `--trace-evidence path/to/trace_evidence.md` to inject a HALO/RLM trace diagnosis report into each candidate proposal.
 The file is copied to `.metaharness/evidence/trace_evidence.md` inside the candidate workspace and embedded in the backend prompt.
+`--regression-gate` turns on the opt-in regression-aware admission gate; see [Architecture](architecture.md#transfer-metrics-and-regression-gate).
 Proposers are instructed to write `.metaharness/change_manifest.json`; MetaHarness archives it with the proposal and can attribute predicted fixes/regressions when evaluator metadata includes `task_results`.
 
 <div class="command-grid" markdown="1">
@@ -407,6 +409,8 @@ uv run metaharness compare \
 ```
 
 Use this when you want an explicit side-by-side comparison between selected runs rather than every run in a project.
+
+The table includes `regr_viol` (regression-gate rejections) and the best candidate's transfer against the baseline: `fixed`, `broken`, `net` on the search split and `test_net` on the held-out split. A `-` means the evaluator did not report per-task results. `--json` adds `best_search_transfer` and `best_test_transfer` objects, and `--tsv` adds flattened count columns.
 
 ## Output Files To Know
 

@@ -47,6 +47,13 @@ _SUMMARY_TSV_COLUMNS = (
     "model",
     "use_oss",
     "local_provider",
+    "regression_violation_candidate_count",
+    "best_search_fixed_count",
+    "best_search_broken_count",
+    "best_search_net_count",
+    "best_test_fixed_count",
+    "best_test_broken_count",
+    "best_test_net_count",
 )
 _LEDGER_TSV_COLUMNS = (
     "run_id",
@@ -79,6 +86,14 @@ _LEDGER_TSV_COLUMNS = (
     "proposal_summary",
     "validation_summary",
     "evaluation_summary",
+    "search_fixed_count",
+    "search_broken_count",
+    "search_net_count",
+    "test_fixed_count",
+    "test_broken_count",
+    "test_net_count",
+    "regression_gate_passed",
+    "regression_gate_summary",
 )
 
 
@@ -116,6 +131,9 @@ def summarize_run(run_dir: str | Path) -> dict[str, Any]:
     filtered_changed_files = _filter_changed_files(raw_best_changed_files)
     best_changed_files = filtered_changed_files[:_MAX_REPORTED_CHANGED_FILES]
     outcome_counts = _count_candidate_outcomes(candidates)
+    best_search_transfer = _transfer(best, "search_transfer")
+    best_test_transfer = _transfer(best, "test_transfer")
+    regression_gate = run_config.get("regression_gate")
 
     return {
         "run_dir": str(run_dir),
@@ -150,6 +168,12 @@ def summarize_run(run_dir: str | Path) -> dict[str, Any]:
         "scope_violation_candidate_count": outcome_counts.get("scope-violation", 0),
         "class_violation_candidate_count": outcome_counts.get("class-violation", 0),
         "leakage_violation_candidate_count": outcome_counts.get("leakage-violation", 0),
+        "regression_violation_candidate_count": outcome_counts.get("regression-violation", 0),
+        "regression_gate": regression_gate if isinstance(regression_gate, dict) else None,
+        "best_search_transfer": best_search_transfer,
+        "best_test_transfer": best_test_transfer,
+        **_flatten_transfer("best_search", best_search_transfer),
+        **_flatten_transfer("best_test", best_test_transfer),
         "best_changed_files": best_changed_files,
         "best_changed_file_count": len(filtered_changed_files),
         "best_changed_files_truncated_count": max(0, len(filtered_changed_files) - len(best_changed_files)),
@@ -232,6 +256,12 @@ def candidate_ledger(run_dir: str | Path) -> list[dict[str, Any]]:
                 "proposal_summary": _proposal_summary(proposal) or "",
                 "validation_summary": _stage_summary(validation),
                 "evaluation_summary": _stage_summary(evaluation),
+                "search_transfer": _transfer(candidate, "search_transfer"),
+                "test_transfer": _transfer(candidate, "test_transfer"),
+                **_flatten_transfer("search", _transfer(candidate, "search_transfer")),
+                **_flatten_transfer("test", _transfer(candidate, "test_transfer")),
+                "regression_gate_passed": candidate.get("regression_gate_passed"),
+                "regression_gate_summary": str(candidate.get("regression_gate_summary") or ""),
             }
         )
     return rows
@@ -258,6 +288,12 @@ def render_run_summary(summary: dict[str, Any]) -> str:
         lines.append(f"duration_seconds={summary['duration_seconds']:.3f}")
     if summary.get("best_test_objective") is not None:
         lines.append(f"best_test_objective={summary['best_test_objective']:.3f}")
+    for split in ("search", "test"):
+        transfer = summary.get(f"best_{split}_transfer")
+        if transfer:
+            lines.append(f"best_{split}_transfer={_format_transfer(transfer)}")
+    if summary.get("regression_violation_candidate_count"):
+        lines.append(f"regression_violations={summary['regression_violation_candidate_count']}")
     if summary.get("best_changed_files"):
         lines.append(f"best_changed_files={','.join(summary['best_changed_files'])}")
     if summary.get("best_changed_files_truncated_count"):
@@ -286,6 +322,11 @@ def render_comparison_table(summaries: Sequence[dict[str, Any]]) -> str:
         "scope_viol",
         "class_viol",
         "leak_viol",
+        "regr_viol",
+        "fixed",
+        "broken",
+        "net",
+        "test_net",
         "duration_s",
     ]
     rows = []
@@ -304,6 +345,11 @@ def render_comparison_table(summaries: Sequence[dict[str, Any]]) -> str:
                 str(summary.get("scope_violation_candidate_count", 0)),
                 str(summary.get("class_violation_candidate_count", 0)),
                 str(summary.get("leakage_violation_candidate_count", 0)),
+                str(summary.get("regression_violation_candidate_count", 0)),
+                _format_count(summary.get("best_search_fixed_count")),
+                _format_count(summary.get("best_search_broken_count")),
+                _format_count(summary.get("best_search_net_count")),
+                _format_count(summary.get("best_test_net_count")),
                 _format_float(summary.get("duration_seconds")),
             ]
         )
@@ -642,3 +688,31 @@ def _filter_changed_files(paths: Sequence[str]) -> list[str]:
             continue
         filtered.append(path)
     return filtered
+
+
+def _transfer(candidate: Any, key: str) -> dict[str, Any] | None:
+    if not isinstance(candidate, dict):
+        return None
+    value = candidate.get(key)
+    return value if isinstance(value, dict) else None
+
+
+def _flatten_transfer(prefix: str, transfer: dict[str, Any] | None) -> dict[str, Any]:
+    keys = ("fixed_count", "broken_count", "net_count", "fixed_rate", "broken_rate")
+    if not transfer:
+        return {f"{prefix}_{key}": None for key in keys}
+    return {f"{prefix}_{key}": transfer.get(key) for key in keys}
+
+
+def _format_transfer(transfer: dict[str, Any]) -> str:
+    return (
+        f"fixed={transfer.get('fixed_count', 0)} broken={transfer.get('broken_count', 0)} "
+        f"net={transfer.get('net_count', 0)} tasks={transfer.get('task_count', 0)} "
+        f"vs={transfer.get('reference_candidate_id')}"
+    )
+
+
+def _format_count(value: Any) -> str:
+    if value is None:
+        return "-"
+    return str(value)

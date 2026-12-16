@@ -10,7 +10,8 @@ The official repository is the canonical research reference with:
 - paper reference experiments (text classification, Terminal-Bench 2)
 - domain-specific outer loops
 - Claude Code as the shipped proposer
-- an experimental Harbor pilot (`experimental/harbor_meta_harness`, 2026-07-11)
+- an experimental Harbor pilot (`experimental/harbor_meta_harness`, added 2026-07-11, Python 3.13 allowed since 2026-11-29)
+- a Research section that, as of December 2026, lists RRSI, WHALE, AutoRef, MetaBench-Harness, Mixture of Self-Improving Branches, and TTHE
 
 This repository is a production-oriented library with:
 
@@ -36,6 +37,7 @@ The right strategy is to merge strengths, not replace one with the other.
 - No first-class Claude Code proposer, which is what the paper and official examples actually run.
 - No Harbor / Terminal-Bench evaluator adapter, so this repo cannot reproduce the paper headline number or later AHE / HarnessCompass results.
 - Leakage and generalization-gate checks now reject leaking diffs during search (`leakage-violation`); `inspect` surfaces the matched tokens. Keyword-dispatch heuristics beyond explicit tokens are still thin.
+- Transfer reporting now records fixed versus broken tasks against the baseline on search and held-out splits, and an opt-in regression gate can reject candidates whose regressions outweigh their gains. Matched-budget baselines are still missing.
 - Test-time-scaling baselines (Best-of-N / sequential refine under a matched budget) are not a `compare` mode yet. See [Wang et al. 2026](https://arxiv.org/abs/2607.12227).
 - Write-scope classes (`prompt`, `skill`, `middleware`, ...) can constrain a candidate to one class via `write_scope_mode: "single-class"`. AHE-style per-component tracks and rollback are still not first-class.
 - Provider telemetry can still be richer for research-grade analysis.
@@ -80,6 +82,12 @@ The right strategy is to merge strengths, not replace one with the other.
 - Task IDs from search and held-out test tasks are forbidden in changed files
 - Rejected candidates get outcome `leakage-violation`; `inspect` and reporting count them
 
+### Transfer Metrics And Regression Gate
+- `search_transfer` and `test_transfer` per candidate: fixed, broken, and net task counts and rates against the baseline, when evaluators report `task_results`
+- Shown in `inspect`, `ledger`, `summarize`, and `compare` (table, JSON, TSV)
+- Optional `regression_gate` (off by default, GUARD-inspired); rejected candidates get outcome `regression-violation`
+- Motivated by [TransHarness](https://arxiv.org/abs/2611.33757), [GUARD](https://arxiv.org/abs/2611.23476), [RRSI](https://arxiv.org/abs/2609.24972), and [Ecdysis](https://arxiv.org/abs/2609.11677). See [Official comparison](official-comparison.md#research-landscape-september-to-december-2026)
+
 ### Write-Scope Classes
 - `allowed_write_paths` may be `{path, class}` objects as well as plain path strings
 - `write_scope_mode: "single-class"` rejects a candidate that touches more than one class
@@ -98,6 +106,8 @@ Shipped items above stay shipped. The remaining alignment work is:
 3. Richer keyword-dispatch / test-name leakage heuristics on top of the shipped token gate. Inspired by [HarnessCompass](https://arxiv.org/abs/2608.01918).
 4. Matched-budget sampling baseline in `compare`, so harness-evolution gains are not confused with extra search. Inspired by [Wang et al.](https://arxiv.org/abs/2607.12227).
 5. Deeper AHE-style component tracks and rollback, beyond single-class write-scope constraints.
+6. Cross-task failure aggregation before promoting an edit (Ecdysis) and a curriculum over which search tasks to sample (ActiveSaddler).
+7. Optional Hermit interop note, since Hermit already ships a Meta-Harness method.
 
 ## Risks And Mitigations
 
