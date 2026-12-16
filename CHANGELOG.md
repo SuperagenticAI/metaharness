@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Transfer metrics: every evaluated candidate records `search_transfer` (fixed, broken, and net task counts and rates against the baseline) when the evaluator reports per-task `task_results`. Frontier candidates also get `test_transfer` on the held-out split; the baseline is scored on the held-out split once as the reference, only when needed.
+- Transfer metrics appear in candidate manifests, `indexes/frontier.json`, `inspect`, `ledger`, `summarize`, and `compare` (table columns `fixed`, `broken`, `net`, `test_net`, plus new JSON and TSV fields).
+- Optional regression-aware admission gate (`regression_gate` in `metaharness.json`, `optimize_harness(regression_gate=...)`, or `--regression-gate`, `--regression-min-margin`, `--regression-max-broken`). Off by default. Inspired by GUARD (arXiv:2611.23476): a candidate only reaches the frontier when fixed minus broken meets `min_margin` and broken stays within `max_broken`. Rejected candidates get outcome `regression-violation`.
+- `metaharness.core.transfer` module with `compute_transfer`, `task_results_from_evaluation`, and `RegressionGateConfig`.
+
+### Changed
+- Docs: September to December 2026 research landscape (RRSI, WHALE, AutoRef, MetaBench-Harness, Mixture of Self-Improving Branches, TTHE, Ecdysis, MoMHa, ActiveSaddler, CIG, Harness², EnvOpt, GUARD, TransHarness with its confidence-interval caveat, Hermit), Harbor moved to `harbor-framework/harbor` (stable `0.28.0`), and a note on the two meanings of "meta-harness".
+- Task outcome normalization moved from the run store into `metaharness.core.transfer`; behavior is unchanged.
+
 ## [0.7.0] - 2026-09-02
 
 ### Added

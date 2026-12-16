@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 from ..bootstrap import collect_environment_bootstrap
 from ..domain import DomainAdapterProtocol
@@ -14,6 +14,7 @@ from ..models import (
 from ..proposer.base import ProposerBackend
 from ..store.filesystem import FilesystemRunStore
 from .leakage import find_leakage_tokens
+from .transfer import RegressionGateConfig, compute_transfer, task_results_from_evaluation
 from .scope import (
     WriteScopeEntry,
     class_violations,
@@ -42,6 +43,7 @@ class MetaHarnessEngine:
         search_mode: str = "hill-climb",
         proposal_batch_size: int = 1,
         selection_policy: str = "single",
+        regression_gate: RegressionGateConfig | Mapping[str, Any] | bool | None = None,
     ) -> None:
         self.baseline = baseline.resolve()
         self.proposer = proposer
@@ -59,6 +61,10 @@ class MetaHarnessEngine:
         self.search_mode = search_mode
         self.proposal_batch_size = max(1, int(proposal_batch_size))
         self.selection_policy = selection_policy
+        self.regression_gate = RegressionGateConfig.from_mapping(regression_gate)
+        self._search_tasks: dict[str, dict[str, str]] = {}
+        self._test_tasks: dict[str, dict[str, str]] = {}
+        self._baseline_id: str | None = None
         if self.search_mode not in {"hill-climb", "frontier"}:
             raise ValueError(f"unsupported search_mode: {self.search_mode}")
         if self.selection_policy not in {"single", "pareto"}:
@@ -111,6 +117,7 @@ class MetaHarnessEngine:
                 "search_mode": self.search_mode,
                 "proposal_batch_size": self.proposal_batch_size,
                 "selection_policy": self.selection_policy,
+                "regression_gate": self.regression_gate.to_dict(),
             }
         )
 
@@ -125,10 +132,12 @@ class MetaHarnessEngine:
             baseline.search_objective = baseline_eval.objective
             baseline.search_metrics = dict(baseline_eval.metrics)
             baseline.objective = baseline.search_objective
+            self._search_tasks[baseline.candidate_id] = task_results_from_evaluation(baseline_eval)
         else:
             baseline.search_objective = float("-inf")
             baseline.objective = float("-inf")
         baseline.outcome = "baseline"
+        self._baseline_id = baseline.candidate_id
         baseline.outcome_summary = "Baseline candidate."
         self.store.write_candidate_manifest(baseline)
 
@@ -163,6 +172,7 @@ class MetaHarnessEngine:
                     "scope-violation",
                     "class-violation",
                     "leakage-violation",
+                    "regression-violation",
                     "no-change",
                 }:
                     continue
@@ -172,7 +182,7 @@ class MetaHarnessEngine:
                     self.store.write_candidate_manifest(candidate)
 
         frontier = self._rank_run_frontier(candidate_records)
-        self._finalize_test_evaluations(frontier)
+        self._finalize_test_evaluations(frontier, baseline)
         for candidate in candidate_records:
             self.store.write_candidate_manifest(candidate)
         self.store.write_frontier(frontier)
@@ -288,6 +298,9 @@ class MetaHarnessEngine:
             candidate.test_metrics = dict(parent.test_metrics)
             candidate.objective = parent.objective
             candidate.test_valid = parent.test_valid
+            candidate.search_transfer = parent.search_transfer
+            if parent.candidate_id in self._search_tasks:
+                self._search_tasks[candidate.candidate_id] = dict(self._search_tasks[parent.candidate_id])
             candidate.outcome = "no-change"
             candidate.outcome_summary = "No workspace changes detected relative to the parent candidate."
             return
@@ -311,6 +324,43 @@ class MetaHarnessEngine:
         candidate.outcome = "unknown"
         candidate.outcome_summary = ""
 
+        candidate_tasks = task_results_from_evaluation(search_eval)
+        if candidate_tasks:
+            self._search_tasks[candidate.candidate_id] = candidate_tasks
+        baseline_tasks = self._search_tasks.get(self._baseline_id or "", {})
+        candidate.search_transfer = compute_transfer(
+            baseline_tasks,
+            candidate_tasks,
+            reference_id=self._baseline_id,
+        )
+        self._apply_regression_gate(parent=parent, candidate=candidate, candidate_tasks=candidate_tasks)
+
+    def _apply_regression_gate(
+        self,
+        *,
+        parent: CandidateRecord,
+        candidate: CandidateRecord,
+        candidate_tasks: Mapping[str, str],
+    ) -> None:
+        if not self.regression_gate.enabled:
+            return
+        if self.regression_gate.reference == "baseline":
+            reference_id = self._baseline_id
+        else:
+            reference_id = parent.candidate_id
+        reference_tasks = self._search_tasks.get(reference_id or "", {})
+        transfer = compute_transfer(reference_tasks, candidate_tasks, reference_id=reference_id)
+        passed, reason = self.regression_gate.check(transfer)
+        candidate.regression_gate_passed = passed
+        candidate.regression_gate_summary = reason
+        if not passed:
+            candidate.outcome = "regression-violation"
+            candidate.outcome_summary = reason
+
+    @staticmethod
+    def _gate_allows(candidate: CandidateRecord) -> bool:
+        return candidate.regression_gate_passed is not False
+
     def _effective_batch_size(self) -> int:
         if self.search_mode == "hill-climb":
             return self.proposal_batch_size
@@ -321,6 +371,7 @@ class MetaHarnessEngine:
             candidate
             for candidate in batch
             if candidate.valid
+            and self._gate_allows(candidate)
             and candidate.search_objective is not None
             and (parent.search_objective is None or candidate.search_objective > parent.search_objective)
         ]
@@ -356,7 +407,7 @@ class MetaHarnessEngine:
         valid_candidates = [
             candidate
             for candidate in candidates
-            if candidate.valid and candidate.search_objective is not None
+            if candidate.valid and self._gate_allows(candidate) and candidate.search_objective is not None
         ]
         points = []
         for candidate in valid_candidates:
@@ -383,15 +434,53 @@ class MetaHarnessEngine:
             ranked.append(candidate)
         return ranked
 
-    def _finalize_test_evaluations(self, frontier: Sequence[CandidateRecord]) -> None:
+    def _finalize_test_evaluations(
+        self,
+        frontier: Sequence[CandidateRecord],
+        baseline: CandidateRecord | None = None,
+    ) -> None:
         for candidate in frontier:
-            test_eval = self.domain_adapter.evaluate_test(candidate.workspace_dir)
-            if test_eval is None:
-                continue
-            self.store.write_test_evaluation_result(candidate.candidate_id, test_eval)
-            candidate.test_valid = True
-            candidate.test_objective = test_eval.objective
-            candidate.test_metrics = dict(test_eval.metrics)
+            self._evaluate_test(candidate)
+        self._finalize_test_transfer(frontier, baseline)
+
+    def _evaluate_test(self, candidate: CandidateRecord) -> bool:
+        test_eval = self.domain_adapter.evaluate_test(candidate.workspace_dir)
+        if test_eval is None:
+            return False
+        self.store.write_test_evaluation_result(candidate.candidate_id, test_eval)
+        candidate.test_valid = True
+        candidate.test_objective = test_eval.objective
+        candidate.test_metrics = dict(test_eval.metrics)
+        tasks = task_results_from_evaluation(test_eval)
+        if tasks:
+            self._test_tasks[candidate.candidate_id] = tasks
+        return True
+
+    def _finalize_test_transfer(
+        self,
+        frontier: Sequence[CandidateRecord],
+        baseline: CandidateRecord | None,
+    ) -> None:
+        # Held-out transfer needs the baseline's held-out outcomes as the reference.
+        # Only spend the extra evaluation when a frontier candidate reported per-task test results.
+        if baseline is None or not baseline.valid:
+            return
+        scored = [
+            candidate
+            for candidate in frontier
+            if candidate.candidate_id != baseline.candidate_id and candidate.candidate_id in self._test_tasks
+        ]
+        if not scored:
+            return
+        if baseline.candidate_id not in self._test_tasks:
+            self._evaluate_test(baseline)
+        baseline_tasks = self._test_tasks.get(baseline.candidate_id, {})
+        for candidate in scored:
+            candidate.test_transfer = compute_transfer(
+                baseline_tasks,
+                self._test_tasks[candidate.candidate_id],
+                reference_id=baseline.candidate_id,
+            )
 
     @staticmethod
     def _secondary_cost(candidate: CandidateRecord) -> float:

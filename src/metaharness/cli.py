@@ -60,6 +60,14 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--proposal-batch-size", type=int, default=None)
     run_parser.add_argument("--selection-policy", choices=["single", "pareto"], default=None)
     run_parser.add_argument(
+        "--regression-gate",
+        action="store_true",
+        default=None,
+        help="Only admit candidates whose fixed tasks exceed broken tasks (see docs).",
+    )
+    run_parser.add_argument("--regression-min-margin", type=int, default=None)
+    run_parser.add_argument("--regression-max-broken", type=int, default=None)
+    run_parser.add_argument(
         "--trace-evidence",
         default=None,
         help="Path to a HALO/RLM trace evidence markdown report to inject into proposal prompts.",
@@ -82,6 +90,14 @@ def main(argv: list[str] | None = None) -> int:
     experiment_parser.add_argument("--search-mode", choices=["hill-climb", "frontier"], default=None)
     experiment_parser.add_argument("--proposal-batch-size", type=int, default=None)
     experiment_parser.add_argument("--selection-policy", choices=["single", "pareto"], default=None)
+    experiment_parser.add_argument(
+        "--regression-gate",
+        action="store_true",
+        default=None,
+        help="Only admit candidates whose fixed tasks exceed broken tasks (see docs).",
+    )
+    experiment_parser.add_argument("--regression-min-margin", type=int, default=None)
+    experiment_parser.add_argument("--regression-max-broken", type=int, default=None)
 
     smoke_parser = subparsers.add_parser("smoke", help="Run a backend smoke check.")
     smoke_subparsers = smoke_parser.add_subparsers(dest="smoke_backend", required=True)
@@ -227,6 +243,7 @@ def _cmd_run(
         search_mode=_get_project_override(project_overrides, "search_mode"),
         proposal_batch_size=_get_project_override(project_overrides, "proposal_batch_size"),
         selection_policy=_get_project_override(project_overrides, "selection_policy"),
+        regression_gate=_get_project_override(project_overrides, "regression_gate"),
     )
     print(f"run_dir={result.run_dir}")
     print(f"best_candidate_id={result.best_candidate_id}")
@@ -345,6 +362,7 @@ def _cmd_smoke_codex(
         search_mode=_get_project_override(project_overrides, "search_mode"),
         proposal_batch_size=_get_project_override(project_overrides, "proposal_batch_size"),
         selection_policy=_get_project_override(project_overrides, "selection_policy"),
+        regression_gate=_get_project_override(project_overrides, "regression_gate"),
     )
     print(f"run_dir={result.run_dir}")
     print(f"best_candidate_id={result.best_candidate_id}")
@@ -396,6 +414,7 @@ def _cmd_smoke_gemini(
         search_mode=_get_project_override(project_overrides, "search_mode"),
         proposal_batch_size=_get_project_override(project_overrides, "proposal_batch_size"),
         selection_policy=_get_project_override(project_overrides, "selection_policy"),
+        regression_gate=_get_project_override(project_overrides, "regression_gate"),
     )
     print(f"run_dir={result.run_dir}")
     print(f"best_candidate_id={result.best_candidate_id}")
@@ -427,6 +446,16 @@ def _cmd_inspect(run_dir: Path, json_output: bool) -> int:
             print(f"    class_violation_classes={','.join(candidate['class_violation_classes'])}")
         if candidate.get("leakage_violation_tokens"):
             print(f"    leakage_violation_tokens={','.join(candidate['leakage_violation_tokens'])}")
+        for split in ("search", "test"):
+            transfer = candidate.get(f"{split}_transfer")
+            if isinstance(transfer, dict):
+                print(
+                    f"    {split}_transfer: fixed={transfer.get('fixed_count')} "
+                    f"broken={transfer.get('broken_count')} net={transfer.get('net_count')} "
+                    f"vs={transfer.get('reference_candidate_id')}"
+                )
+        if candidate.get("regression_gate_passed") is False:
+            print(f"    regression_gate={candidate.get('regression_gate_summary', '')}")
     return 0
 
 
@@ -545,9 +574,24 @@ def _project_overrides_from_args(args: argparse.Namespace) -> dict[str, Any] | N
         "search_mode": getattr(args, "search_mode", None),
         "proposal_batch_size": getattr(args, "proposal_batch_size", None),
         "selection_policy": getattr(args, "selection_policy", None),
+        "regression_gate": _regression_gate_from_args(args),
     }
     filtered = {key: value for key, value in overrides.items() if value is not None}
     return filtered or None
+
+
+def _regression_gate_from_args(args: argparse.Namespace) -> dict[str, Any] | None:
+    enabled = getattr(args, "regression_gate", None)
+    min_margin = getattr(args, "regression_min_margin", None)
+    max_broken = getattr(args, "regression_max_broken", None)
+    if not enabled and min_margin is None and max_broken is None:
+        return None
+    gate: dict[str, Any] = {"enabled": True}
+    if min_margin is not None:
+        gate["min_margin"] = min_margin
+    if max_broken is not None:
+        gate["max_broken"] = max_broken
+    return gate
 
 
 def _get_project_override(project_overrides: dict[str, Any] | None, key: str):

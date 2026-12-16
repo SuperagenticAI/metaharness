@@ -133,6 +133,10 @@ class CandidateRecord:
     change_manifest_components: list[str] = field(default_factory=list)
     change_attribution_summary: str = ""
     change_attribution_verdict_counts: dict[str, int] = field(default_factory=dict)
+    search_transfer: dict[str, Any] | None = None
+    test_transfer: dict[str, Any] | None = None
+    regression_gate_passed: bool | None = None
+    regression_gate_summary: str = ""
 
 
 @dataclass(slots=True)

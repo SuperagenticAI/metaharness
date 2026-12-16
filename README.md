@@ -115,8 +115,9 @@ uv run metaharness experiment \
 - a deterministic `FakeBackend`
 - extension backends via `backend_plugins` (`module:callable` factories)
 - a coding-tool integration for instruction files and script-based harnesses
-- explicit per-candidate outcomes: `keep`, `discard`, `crash`, `timeout`, `no-change`, `scope-violation`, `class-violation`, and `leakage-violation`
+- explicit per-candidate outcomes: `keep`, `discard`, `crash`, `timeout`, `no-change`, `scope-violation`, `class-violation`, `leakage-violation`, and `regression-violation`
 - optional leakage gate and single-class write-scope constraints for Agent Skills and prompt files
+- transfer metrics (fixed, broken, and net tasks against the baseline on search and held-out splits) and an opt-in regression-aware admission gate
 - reporting commands for `inspect`, `ledger`, `summarize`, and `compare`
 - trace evidence injection with `--trace-evidence` for HALO/RLM analysis reports
 - AHE-style change manifests and attribution reports for evidence-backed candidate edits
@@ -477,9 +478,11 @@ uv run python examples/ticket_router/run.py --backend fake --budget 1
 
 ## Related Work
 
-`metaharness` is an unofficial implementation of [Meta-Harness](https://arxiv.org/abs/2603.28052). The canonical research repo is [stanford-iris-lab/meta-harness](https://github.com/stanford-iris-lab/meta-harness).
+`metaharness` is an unofficial implementation of [Meta-Harness](https://arxiv.org/abs/2603.28052). The canonical research repo is [stanford-iris-lab/meta-harness](https://github.com/stanford-iris-lab/meta-harness), which lists this repository under "Built on Meta-Harness" and keeps an experimental Harbor pilot (`experimental/harbor_meta_harness`). [Harbor](https://github.com/harbor-framework/harbor) is now at `harbor-framework/harbor`, stable `0.28.0` on PyPI as of December 2026.
 
-As of July 2026 the official repo includes an experimental Harbor pilot (`experimental/harbor_meta_harness`). Sibling community work includes [Harness Forge](https://github.com/001TMF/harness-forge). Later papers to track: [AHE](https://arxiv.org/abs/2604.25850), [HarnessCompass](https://arxiv.org/abs/2608.01918), and [Wang et al. on harness-evolution evals](https://arxiv.org/abs/2607.12227). See [Official comparison](https://superagenticai.github.io/metaharness/official-comparison/), [Alignment](https://superagenticai.github.io/metaharness/alignment/), and [Embed](https://superagenticai.github.io/metaharness/embed/).
+Harness optimization moved quickly in September to December 2026: [RRSI](https://arxiv.org/abs/2609.24972), [WHALE](https://arxiv.org/abs/2609.00196), [AutoRef](https://arxiv.org/abs/2609.35530), [MetaBench-Harness](https://arxiv.org/abs/2609.33411), [Mixture of Self-Improving Branches](https://arxiv.org/abs/2609.37834), [TTHE](https://arxiv.org/abs/2607.08124), [Ecdysis](https://arxiv.org/abs/2609.11677), [MoMHa](https://arxiv.org/abs/2609.30967), [ActiveSaddler](https://arxiv.org/abs/2610.00906), [CIG](https://arxiv.org/abs/2610.05039), [Harness²](https://arxiv.org/abs/2610.14224), [EnvOpt](https://arxiv.org/abs/2611.07372), [GUARD](https://arxiv.org/abs/2611.23476), [TransHarness](https://arxiv.org/abs/2611.33757) (its headline confidence intervals include zero), and the [Hermit](https://github.com/Infini-AI-Lab/hermit) framework. Earlier work to track: [AHE](https://arxiv.org/abs/2604.25850), [HarnessCompass](https://arxiv.org/abs/2608.01918), and [Wang et al. on harness-evolution evals](https://arxiv.org/abs/2607.12227). Note that "meta-harness" is also used on X for orchestration layers above coding agents; this library is the outer-loop optimizer kind.
+
+See [Official comparison](https://superagenticai.github.io/metaharness/official-comparison/) for the full landscape with dates and caveats, plus [Alignment](https://superagenticai.github.io/metaharness/alignment/) and [Embed](https://superagenticai.github.io/metaharness/embed/).
 
 ## License
 

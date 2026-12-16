@@ -65,6 +65,36 @@ Key files:
 - `src/metaharness/integrations/coding_tool/config.py`
 - `src/metaharness/integrations/coding_tool/runtime.py`
 
+## Transfer Metrics And Regression Gate
+
+When an evaluator reports per-task outcomes in `EvaluationResult.metadata["task_results"]` (the coding-tool evaluator does this already), the engine compares each candidate with the baseline:
+
+- `fixed`: tasks that fail on the baseline and pass on the candidate
+- `broken`: tasks that pass on the baseline and fail on the candidate
+- `net`: `fixed - broken`, plus `fixed_rate`, `broken_rate`, `recovery_rate`, and `regression_rate`
+
+These are stored as `search_transfer` on every evaluated candidate and as `test_transfer` on frontier candidates that have held-out results. To compute `test_transfer` the baseline is also scored on the held-out split once at the end of the run, and only when some frontier candidate reported per-task test results. Runs without per-task results behave exactly as before and report these fields as `null`.
+
+The optional regression gate is off by default. It is inspired by the GUARD rule that an edit should only be kept when its gains exceed its regressions ([arXiv:2611.23476](https://arxiv.org/abs/2611.23476)):
+
+```json
+{
+  "regression_gate": {
+    "min_margin": 1,
+    "max_broken": 0,
+    "reference": "parent",
+    "require_task_results": false
+  }
+}
+```
+
+- `min_margin`: require `fixed - broken >= min_margin` (default `1`, so fixed must exceed broken)
+- `max_broken`: optional cap on broken tasks
+- `reference`: compare with the `parent` candidate it would replace (default) or with the `baseline`
+- `require_task_results`: when `true`, reject candidates whose evaluator reported no per-task results; otherwise the gate is skipped for them
+
+`"regression_gate": true` enables the defaults. A rejected candidate keeps its scores and transfer metrics but gets outcome `regression-violation` and is excluded from parent selection and the run frontier. The gate runs after the scope, class, and leakage gates. On the CLI, `run` and `experiment` accept `--regression-gate`, `--regression-min-margin`, and `--regression-max-broken`; library callers pass `regression_gate=` to `optimize_harness`.
+
 ## Run Layout
 
 Every run is stored on disk.
